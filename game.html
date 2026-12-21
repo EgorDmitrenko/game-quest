@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Siemens BoxWorld</title>
+<style>
+  body {
+    background-color: #1a1a1a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    margin: 0;
+    font-family: 'Courier New', Courier, monospace;
+    color: #111;
+    user-select: none;
+  }
+  .phone-case {
+    background: linear-gradient(145deg, #4b5563, #374151);
+    padding: 25px 20px 30px;
+    border-radius: 30px;
+    box-shadow: 0 15px 35px rgba(0,0,0,0.6), inset 0 2px 5px rgba(255,255,255,0.2);
+    border: 3px solid #1f2937;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .brand {
+    color: #d1d5db;
+    font-weight: bold;
+    letter-spacing: 3px;
+    margin-bottom: 12px;
+    font-size: 16px;
+    text-shadow: 1px 1px 2px #000;
+  }
+  .screen {
+    background-color: #9bb83c;
+    border: 6px solid #222;
+    border-radius: 8px;
+    padding: 10px;
+    box-shadow: inset 0 0 15px rgba(0,0,0,0.4);
+    width: 280px;
+    height: 310px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+  }
+  .hud {
+    display: flex;
+    justify-content: space-between;
+    border-bottom: 2px solid #1f2b05;
+    padding-bottom: 4px;
+    font-weight: bold;
+    font-size: 14px;
+    color: #1f2b05;
+  }
+  canvas {
+    image-rendering: pixelated;
+    margin: auto;
+    display: block;
+  }
+  .controls {
+    margin-top: 20px;
+    display: grid;
+    grid-template-columns: repeat(3, 60px);
+    grid-template-rows: repeat(3, 45px);
+    gap: 8px;
+  }
+  button {
+    background: linear-gradient(180deg, #e5e7eb, #9ca3af);
+    border: 2px solid #111;
+    border-radius: 10px;
+    font-weight: bold;
+    font-size: 16px;
+    color: #111;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #111;
+  }
+  button:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 #111;
+  }
+  .btn-reset {
+    grid-column: 1 / 4;
+    font-size: 12px;
+    height: 35px;
+    margin-top: 5px;
+    background: linear-gradient(180deg, #fca5a5, #ef4444);
+  }
+  #win-overlay {
+    display: none;
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-color: #9bb83c;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 15px;
+    color: #1f2b05;
+  }
+  #win-overlay h2 {
+    font-size: 18px;
+    margin: 0 0 15px 0;
+    border: 2px dashed #1f2b05;
+    padding: 10px;
+    animation: blink 1s infinite;
+  }
+  @keyframes blink {
+    50% { opacity: 0.4; }
+  }
+</style>
+</head>
+<body>
+
+<div class="phone-case">
+  <div class="brand">SIEMENS</div>
+  <div class="screen">
+    <div class="hud">
+      <span id="lvl-display">УР: 1/3</span>
+      <span id="moves-display">ХОДЫ: 0</span>
+    </div>
+    <canvas id="gameCanvas" width="256" height="256"></canvas>
+    <div id="win-overlay">
+      <div style="font-size: 32px; margin-bottom: 10px;">🏆</div>
+      <h2>ТВОЙ ПОДАРОК В МУЛЬТИВАРКЕ!</h2>
+      <p style="font-size: 12px; font-weight: bold;">Все уровни пройдены!</p>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div></div>
+    <button onclick="move(0, -1)">▲</button>
+    <div></div>
+    <button onclick="move(-1, 0)">◄</button>
+    <button onclick="move(0, 1)">▼</button>
+    <button onclick="move(1, 0)">►</button>
+    <button class="btn-reset" onclick="resetLevel()">СБРОС УРОВНЯ (R)</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const levels = [
+  // Уровень 1
+  [
+    "  ##### ",
+    "###   # ",
+    "#.@$  # ",
+    "### $.# ",
+    "#.##$ # ",
+    "# # . ##",
+    "#$ *$$.#",
+    "#   .  #",
+    "########"
+  ],
+  // Уровень 2 (Исправленный)
+  [
+    "######  ",
+    "#    #  ",
+    "# #@ ###",
+    "# $* # #",
+    "# .*   #",
+    "###  ###",
+    "  ####  "
+  ],
+  // Уровень 3
+  [
+    "  ##### ",
+    "###   # ",
+    "#  $# ##",
+    "# #  . #",
+    "# .$$# #",
+    "## @ . #",
+    " #  ####",
+    " ####   "
+  ]
+];
+
+let currentLevel = 0;
+let grid = [];
+let player = { x: 0, y: 0 };
+let moves = 0;
+let isGameWon = false;
+
+function loadLevel(lvlIndex) {
+  const raw = levels[lvlIndex];
+  grid = [];
+  moves = 0;
+  updateHUD();
+  
+  for (let y = 0; y < raw.length; y++) {
+    let row = [];
+    for (let x = 0; x < raw[y].length; x++) {
+      let char = raw[y][x];
+      if (char === '@' || char === '+') {
+        player = { x, y };
+      }
+      row.push(char);
+    }
+    grid.push(row);
+  }
+  draw();
+}
+
+function resetLevel() {
+  if (!isGameWon) loadLevel(currentLevel);
+}
+
+function updateHUD() {
+  document.getElementById('lvl-display').innerText = `УР: ${currentLevel + 1}/${levels.length}`;
+  document.getElementById('moves-display').innerText = `ХОДЫ: ${moves}`;
+}
+
+function move(dx, dy) {
+  if (isGameWon) return;
+
+  const nx = player.x + dx;
+  const ny = player.y + dy;
+  const target = grid[ny][nx];
+
+  if (target === '#') return;
+
+  if (target === '$' || target === '*') {
+    const nnx = nx + dx;
+    const nny = ny + dy;
+    const beyond = grid[nny][nnx];
+
+    if (beyond === '#' || beyond === '$' || beyond === '*') return;
+
+    grid[nny][nnx] = (beyond === '.') ? '*' : '$';
+    grid[ny][nx] = (target === '*') ? '.' : ' ';
+  }
+
+  const currentTile = grid[player.y][player.x];
+  grid[player.y][player.x] = (currentTile === '+') ? '.' : ' ';
+  
+  const nextTile = grid[ny][nx];
+  grid[ny][nx] = (nextTile === '.') ? '+' : '@';
+
+  player.x = nx;
+  player.y = ny;
+  moves++;
+  updateHUD();
+  draw();
+  checkWin();
+}
+
+function checkWin() {
+  for (let y = 0; y < grid.length; y++) {
+    for (let x = 0; x < grid[y].length; x++) {
+      if (grid[y][x] === '$') return;
+    }
+  }
+
+  setTimeout(() => {
+    if (currentLevel + 1 < levels.length) {
+      currentLevel++;
+      loadLevel(currentLevel);
+    } else {
+      isGameWon = true;
+      document.getElementById('win-overlay').style.display = 'flex';
+    }
+  }, 200);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const cols = grid[0].length;
+  const rows = grid.length;
+  const tileSize = Math.floor(Math.min(canvas.width / cols, canvas.height / rows));
+  const offsetX = Math.floor((canvas.width - cols * tileSize) / 2);
+  const offsetY = Math.floor((canvas.height - rows * tileSize) / 2);
+
+  const dark = '#1f2b05';
+  const mid = '#5a7018';
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const char = grid[y][x];
+      const px = offsetX + x * tileSize;
+      const py = offsetY + y * tileSize;
+
+      if (char === '.' || char === '*' || char === '+') {
+        ctx.strokeStyle = dark;
+        ctx.lineWidth = 2;
+        const pad = tileSize * 0.3;
+        ctx.beginPath();
+        ctx.moveTo(px + pad, py + pad);
+        ctx.lineTo(px + tileSize - pad, py + tileSize - pad);
+        ctx.moveTo(px + tileSize - pad, py + pad);
+        ctx.lineTo(px + pad, py + tileSize - pad);
+        ctx.stroke();
+      }
+
+      if (char === '#') {
+        ctx.fillStyle = dark;
+        ctx.fillRect(px + 1, py + 1, tileSize - 2, tileSize - 2);
+        ctx.fillStyle = '#9bb83c';
+        ctx.fillRect(px + 3, py + 3, tileSize - 6, 2);
+        ctx.fillRect(px + 3, py + tileSize/2, tileSize - 6, 2);
+      }
+
+      if (char === '$' || char === '*') {
+        ctx.fillStyle = (char === '*') ? dark : mid;
+        ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+        ctx.strokeStyle = dark;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+        ctx.beginPath();
+        ctx.moveTo(px + 2, py + 2);
+        ctx.lineTo(px + tileSize - 2, py + tileSize - 2);
+        ctx.stroke();
+      }
+
+      if (char === '@' || char === '+') {
+        ctx.fillStyle = dark;
+        const p = tileSize / 8;
+        ctx.fillRect(px + 3*p, py + 1*p, 2*p, 2*p);
+        ctx.fillRect(px + 2*p, py + 3*p, 4*p, 3*p);
+        ctx.fillRect(px + 2*p, py + 6*p, 1.5*p, 2*p);
+        ctx.fillRect(px + 4.5*p, py + 6*p, 1.5*p, 2*p);
+      }
+    }
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') move(0, -1);
+  if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') move(0, 1);
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') move(-1, 0);
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') move(1, 0);
+  if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') resetLevel();
+});
+
+loadLevel(0);
+</script>
+</body>
+</html>
